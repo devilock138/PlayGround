@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>Bigfoot Escape</title>
+  <style>
+    :root { color-scheme: dark; --cream:#f4e7c1; --orange:#d88943; --ink:#172124; }
+    * { box-sizing:border-box; }
+    html, body { width:100%; height:100%; margin:0; overflow:hidden; background:#182327; font-family:Impact,"Arial Black",sans-serif; }
+    canvas { position:fixed; inset:0; width:100%; height:100%; touch-action:none; }
+    #hud { position:fixed; inset:0; pointer-events:none; color:var(--cream); text-shadow:2px 3px 0 #172124; }
+    #top { position:absolute; top:max(12px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:14px; width:min(760px,calc(100% - 24px)); }
+    .panel { height:50px; background:rgba(18,31,33,.88); border:2px solid #bfc59e; border-radius:10px; box-shadow:0 5px 0 rgba(0,0,0,.25); display:flex; align-items:center; }
+    #left { flex:1; padding:8px 12px; }
+    #meterLabel { font-size:12px; letter-spacing:1.5px; line-height:1; }
+    #meter { height:10px; margin-top:7px; border-radius:8px; overflow:hidden; background:#354441; border:1px solid #111; }
+    #meterFill { height:100%; width:100%; background:linear-gradient(90deg,#d8a75b,#e8c985); transition:width .12s; }
+    #alert { min-width:170px; justify-content:center; padding:0 12px; letter-spacing:1px; }
+    #alert b { color:#dca65b; }
+    #title { position:absolute; left:16px; bottom:16px; font-size:clamp(18px,3vw,32px); letter-spacing:2px; transform:rotate(-2deg); }
+    #title span { display:block; color:#d88943; font-size:.55em; letter-spacing:6px; }
+    #controls { position:fixed; inset:0; pointer-events:none; z-index:5; }
+    .btn { pointer-events:auto; position:absolute; width:72px; height:72px; border-radius:50%; border:3px solid rgba(244,231,193,.72); background:rgba(23,33,36,.72); color:#f4e7c1; font-size:28px; text-align:center; line-height:66px; user-select:none; -webkit-user-select:none; touch-action:none; backdrop-filter:blur(3px); }
+    #dpad { display:none; }
+    #leftBtn { left:18px; bottom:28px; } #rightBtn { left:102px; bottom:28px; }
+    #upBtn { right:18px; bottom:28px; } #downBtn { right:102px; bottom:28px; }
+    #overlay { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,rgba(12,25,27,.86),rgba(24,35,36,.4)); }
+    #card { width:min(520px,calc(100% - 32px)); text-align:center; color:var(--cream); text-shadow:3px 4px 0 #172124; }
+    #card h1 { margin:0; font-size:clamp(48px,10vw,92px); line-height:.82; letter-spacing:-2px; transform:rotate(-2deg); }
+    #card h1 em { display:block; color:#d88943; font-style:normal; font-size:.45em; letter-spacing:10px; }
+    #card p { max-width:430px; margin:24px auto; font-family:Georgia,serif; font-size:17px; line-height:1.45; text-shadow:1px 2px 0 #172124; }
+    #start { pointer-events:auto; border:0; border-radius:8px; padding:14px 28px; background:#d88943; color:#172124; font:24px Impact,"Arial Black",sans-serif; letter-spacing:2px; box-shadow:0 7px 0 #8a4e2b; cursor:pointer; }
+    #start:active { transform:translateY(5px); box-shadow:0 2px 0 #8a4e2b; }
+    .hidden { display:none!important; }
+    @media (pointer:coarse), (max-width:760px) { #dpad { display:block; } #title { display:none; } #top { top:max(8px,env(safe-area-inset-top)); } #alert { min-width:130px; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div id="top"><div id="left" class="panel"><div id="meterLabel">STEALTH</div><div id="meter"><div id="meterFill"></div></div></div><div id="alert" class="panel">ESCAPE <b id="distance">0m</b></div></div>
+    <div id="title">BIGFOOT ESCAPE<span>THE LAST LEG</span></div>
+  </div>
+  <div id="controls"><div id="dpad"><div id="leftBtn" class="btn">◀</div><div id="rightBtn" class="btn">▶</div><div id="upBtn" class="btn">▲</div><div id="downBtn" class="btn">▼</div></div></div>
+  <div id="overlay"><div id="card"><h1><em>BIGFOOT</em>ESCAPE</h1><p>Slip through the sleeping city. Keep out of searchlights and away from the police—but reach the edge of the forest before dawn.</p><button id="start">START ESCAPE</button></div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr,scale,last=0,running=false,won=false,dead=false,time=0,cameraX=0,shake=0;
+const keys={};
+const player={x:120,y:300,w:42,h:78,vx:0,vy:0,stealth:100,hidden:false};
+const world={w:2600,h:900};
+const trees=[]; for(let i=2250;i<2600;i+=55) trees.push({x:i+Math.random()*20,y:0,scale:.8+Math.random()*.5});
+const spots=[{x:720,y:0},{x:1180,y:0},{x:1680,y:0},{x:2050,y:0}];
+const cars=[{x:650,y:250,s:1},{x:1370,y:595,s:-1},{x:1900,y:330,s:1}];
+const bins=[{x:440,y:225},{x:930,y:600},{x:1510,y:190},{x:2220,y:620}];
+const cops=[{x:820,y:520},{x:1750,y:470},{x:2320,y:310}];
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.setTransform(dpr,0,0,dpr,0,0);scale=Math.max(.72,Math.min(1.05,H/800));}
+addEventListener('resize',resize);resize();
+function reset(){player.x=120;player.y=H*.58;player.vx=player.vy=0;player.stealth=100;cameraX=0;time=0;won=dead=false;document.getElementById('overlay').classList.add('hidden');running=true;last=performance.now();}
+start.onclick=()=>reset();
+addEventListener('keydown',e=>{keys[e.key.toLower]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventEvent;});
+addEventListener('keyup',e=>keys[e.key.toLower]=false);
+[['leftBtn','left'],['rightBtn','right'],['upBtn','up'],['downBtn','down']].forEach(([id,k])=>{const b=document.getElementByById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;b.setPointerCapture(e.pointerId)});b.addEventListener('pointerup',()=>keys[k]=false);b.addEventListener('pointercancel',()=>keys[k]=false)});
+function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
+function rects(a,b){return a.x<a.x+b.w&&a.x+a.w>b.x&&a.y<a.y+b.h&&a.y+a.h>b.y}
+function inBin(){return bins.some(b=>Math.abs(player.x-b.x)<45&&Math.abs(player.y-b.y)<55)}
+function lightHit(s){let cx=s.x-cameraX+80,cy=H*.48+Math.sin(time*.001+s.x)*90;let dx=player.x+cameraX-cx,dy=player.y-cy;let ang=Math.atan2(dy,dx);let dist=Math.hypot(dx,dy);return dist<180&&Math.cos(time*.001*.7+s.x)<.75}
+function update(dt){if(!running)return;time+=dt;let sp=210*dt/1000,dx=(keys.right||keys.d?1:0)-(keys.left||keys.a?1:0),dy=(keys.down||keys.s?1:0)-(keys.up||keys.w?1:0);if(dx&&dy){dx*=.707;dy*=.707}player.vx+=(dx*sp-player.vx)*.18;player.vy+=(dy*sp-player.vy)*.18;player.x=clamp(player.x+player.vx,35,world.w-player.w-35);player.y=clamp(player.y+player.vy,150,H-115);player.hidden=inBin();let exposed=false;for(const s of spots){if(lightHit(s))exposed=true}if(exposed&&!player.hidden)player.stealth-=42*dt/1000;else player.stealth+=18*dt/1000;player.stealth=clamp(player.stealth,0,100);if(player.stealth<=0){dead=true;end('CAPTURED','The city knew you were here.')}for(const c of cops){let cx=c.x-cameraX,dy=player.y-c.y;if(Math.abs(player.x-cx)<55&&Math.abs(dy)<70&&!player.hidden){dead=true;end('CAUGHT','There was nowhere left to hide.')}}cameraX=clamp(player.x-W*.38,0,world.w-W);if(player.x>2380){won=true;end('YOU MADE IT','Into the green, where legends belong.')}}
+function end(title,text){running=false;document.querySelector('#card h1').innerHTML='<em>'+title+'</em>'+ (won?'FOREST':'CITY');document.querySelector('#card p').textContent=text;document.querySelector('#start').textContent='TRY AGAIN';document.getElementById('overlay').classList.remove('hidden')}
+function drawBuilding(x,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,h*0,H?W:W, H);}
+function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function draw(){ctx.clearRect(0,0,W,H);ctx.globalCompositeOperation='source-over';let sky=ctx.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#8a9a91');sky.addColorStop(.55,'#c2bda2');sky.addColorStop(1,'#a99d76');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);ctx.fillStyle='rgba(255,220,150,.14)';ctx.beginPath();ctx.arc(W*.72,H*.16,90,0,Math.PI*2);ctx.fill();ctx.fillStyle='#26383a';ctx.beginPath();ctx.moveTo(0,H*.55);for(let i=-100;i<W+200;i+=140){ctx.lineTo(i,H*.42-Math.sin(i*.02)*20)}ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();ctx.save();ctx.translate(-cameraX,0);drawCity();drawEntities();ctx.restore();drawVignette();document.getElementById('meterFill').style.width=player.stealth+'%';document.getElementById('distance').textContent=Math.max(0,Math.ceil((2380-player.x)/10)*10)+'m';}
+function drawCity(){ctx.fillStyle='#7b806c';ctx.fillRect(0,H*.58,world.w,H*.42);ctx.fillStyle='#59675d';ctx.fillRect(0,H*.72,world.w,18);ctx.fillStyle='#4a5550';ctx.fillRect(0,H*.81,world.w,H*.19);for(let x=-50;x<world.w;x+=100){ctx.fillStyle='#e0bd77';ctx.globalAlpha=.65;ctx.fillRect(x,H*.71,48,7);ctx.globalAlpha=1}for(let x=180;x<2300;x+=430){ctx.fillStyle='#31484a';ctx.fillRect(x,H*.35,150,H*.36);ctx.fillStyle='#1d3031';for(let yy=H*.41;yy<H*.68;yy+=42)for(let xx=x+22;xx<x+130;xx+=42){ctx.fillStyle=((xx+yy+time*.01)%3<1)?'#d2a95e':'#4f6663';ctx.fillRect(xx,yy,18,24)}}for(const b of bins){ctx.fillStyle='#263739';roundRect(b.x,b.y,54,55,5);ctx.fillStyle='#9db08e';ctx.fillRect(b.x+8,b.y+8,38,6)}for(const c of cars){let y=c.y+cameraX*0;ctx.fillStyle='#b9a98a';ctx.save();ctx.translate(c.x+c.s*Math.sin(time*.0003)*20,y);ctx.scale(c.s,1);ctx.fillRect(-55,-18,110,38);ctx.fillRect(-30,-38,62,24);ctx.fillStyle='#263238';ctx.beginPath();ctx.arc(-32,20,16,0,Math.PI*2);ctx.arc(32,20,16,0,Math.PI*2);ctx.fill();ctx.restore()}for(const s of spots){let cx=s.x,cy=H*.48+Math.sin(time*.001+s.x)*90;ctx.save();ctx.translate(cx,cy);ctx.rotate(-.1+Math.sin(time*.0007+s.x)*.08);ctx.beginPath();ctx.moveTo(0,-10);ctx.lineTo(-190,280);ctx.lineTo(190,280);ctx.closePath();ctx.fillStyle='rgba(245,212,123,.17)';ctx.fill();ctx.fillStyle='#36484a';ctx.fillRect(-10,-24,20,45);ctx.restore()}
+for(const c of cops){ctx.save();ctx.translate(c.x,c.y);ctx.fillStyle='#2a3d4a';ctx.fillRect(-15,-45,30,52);ctx.fillStyle='#d0a584';ctx.beginPath();ctx.arc(0,-55,12,0,Math.PI*2);ctx.fill();ctx.fillStyle='#1d2b31';ctx.fillRect(-14,-68,28,12);ctx.fillStyle='#dba95f';ctx.fillRect(-4,-44,8,6);ctx.restore()}
+for(const t of trees){ctx.fillStyle='#26372e';ctx.fillRect(t.x-8,H*.62,16,H*.38);ctx.fillStyle='#36513a';ctx.beginPath();ctx.moveTo(t.x,H*.28*t.scale);ctx.lineTo(t.x-80*t.scale,H*.67);ctx.lineTo(t.x+80*t.scale,H*.67);ctx.fill()}drawPlayer();}
+function drawPlayer(){ctx.save();ctx.translate(player.x+21,player.y+39);if(Math.abs(player.vx)>10||Math.abs(player.vy)>10)ctx.rotate(Math.sin(time*.012)*.04);ctx.fillStyle='#503f32';ctx.beginPath();ctx.ellipse(0,10,22,38,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#665544';ctx.beginPath();ctx.arc(0,-26,20,0,Math.PI*2);ctx.fill();ctx.fillStyle='#382e27';ctx.beginPath();ctx.ellipse(-12,-12,7,24,-.3,0,Math.PI*2);ctx.ellipse(12,-12,7,24,.3,0,Math.PI*2);ctx.fill();ctx.fillStyle='#211d1a';ctx.beginPath();ctx.arc(-7,-29,2,0,7);ctx.arc(7,-29,2,0,7);ctx.fill();ctx.restore();if(player.hidden){ctx.fillStyle='rgba(232,201,132,.8)';ctx.font='14px Impact';ctx.textAlign='center';ctx.fillText('HIDDEN',player.x+21,player.y-15)}}
+function drawVignette(){let g=ctx.createRadialGradient(W/2,H/2,H*.25,W/2,H/2,H*.75);g.addColorStop(.55,'rgba(10,20,20,0)');g.addColorStop(1,'rgba(10,20,20,.7)');ctx.fillStyle=g;ctx.fillRect(0,0,W,H)}
+function loop(now){let dt=clamp(now-last,0,32);last=now;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
